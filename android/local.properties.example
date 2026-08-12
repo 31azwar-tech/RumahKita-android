@@ -1,0 +1,7 @@
+# Salin file ini menjadi local.properties dan sesuaikan path SDK Anda.
+# flutter.sdk : path ke folder instalasi Flutter
+# sdk.dir     : path ke Android SDK
+flutter.sdk=/path/to/flutter
+sdk.dir=/path/to/Android/sdk
+flutter.versionCode=1
+flutter.versionName=1.0.0
