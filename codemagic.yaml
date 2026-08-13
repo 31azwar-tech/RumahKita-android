@@ -10,6 +10,9 @@ workflows:
         script: |
           # Proyek ini folder android/-nya minimal, jadi dilengkapi dulu.
           # TIDAK menimpa folder lib/ Anda.
+          rm -rf android
+            flutter create . --platforms=android --org app --project-name rumahkita
+            flutter pub get
           flutter create . --platforms=android --org app --project-name rumahkita
           flutter pub get
       - name: Build APK (debug)
