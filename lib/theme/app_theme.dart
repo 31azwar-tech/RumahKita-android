@@ -43,7 +43,6 @@ ThemeData buildTheme(Brightness brightness) {
       bodyColor: pal.ink,
       displayColor: pal.ink,
     ),
-    fontFamily: _fontFamily,
     splashFactory: InkRipple.splashFactory,
     dividerColor: pal.line,
     canvasColor: pal.card,
