@@ -41,7 +41,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final cur = shiftPeriod(nowPer.y, nowPer.m, _pOff);
     final year = cur.y, month = cur.m;
     final isNow = _pOff == 0;
-    final budget = s.monthlyBudget[periodKey(year, month)] ?? kDefaultBudget;
+    final budget = s.monthlyBudget[periodKey(year, month)] ?? 4000000;
 
     final reminderCount =
         buildReminders(s.events, s.maintenance, today).length;
