@@ -1,0 +1,51 @@
+workflows:
+  android-debug:
+    name: RumahKita Android (Debug APK)
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      flutter: stable
+    scripts:
+      - name: Lengkapi folder Android (Gradle) + ambil dependency
+        script: |
+          # Proyek ini folder android/-nya minimal, jadi dilengkapi dulu.
+          # TIDAK menimpa folder lib/ Anda.
+          flutter create . --platforms=android --org app --project-name rumahkita
+          flutter pub get
+      - name: Build APK (debug)
+        script: |
+          flutter build apk --debug
+    artifacts:
+      - build/**/outputs/**/*.apk
+    # Opsional: kabari via email saat build selesai.
+    # Ganti alamat di bawah dengan email Anda, atau hapus blok publishing ini.
+    publishing:
+      email:
+        recipients:
+          - email-anda@contoh.com
+        notify:
+          success: true
+          failure: true
+
+  android-release:
+    name: RumahKita Android (Release APK)
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      # Untuk APK release yang ditandatangani, buat "code signing identity"
+      # bernama "rumahkita_keystore" di Codemagic (Teams > Code signing identities),
+      # lalu aktifkan blok android_signing di bawah. Untuk tes biasa, pakai
+      # workflow "android-debug" saja yang tidak butuh keystore.
+      # android_signing:
+      #   - rumahkita_keystore
+    scripts:
+      - name: Lengkapi folder Android (Gradle) + ambil dependency
+        script: |
+          flutter create . --platforms=android --org app --project-name rumahkita
+          flutter pub get
+      - name: Build APK (release)
+        script: |
+          flutter build apk --release
+    artifacts:
+      - build/**/outputs/**/*.apk
