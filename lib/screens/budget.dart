@@ -12,9 +12,11 @@ import '../widgets/icons.dart';
 import '../widgets/format.dart';
 import '../widgets/period_nav.dart';
 import '../sheets/tx_sheet.dart';
-import '../sheets/matrix_sheet.dart';
 import '../sheets/category_sheet.dart';
+import '../sheets/export_sheet.dart';
 import 'home.dart' show RecentTxTile;
+import 'shell.dart' show pushOverlay;
+import 'report.dart';
 
 class BudgetScreen extends ConsumerStatefulWidget {
   const BudgetScreen({super.key});
@@ -69,11 +71,20 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                         fontWeight: FontWeight.w800,
                         color: p.ink)),
               ),
-              _SmallBtn(
-                label: 'Plan',
-                icon: 'plus',
+              _IconBtn(
+                icon: Icons.trending_up,
                 color: RkColors.teal,
-                onTap: () => showRkSheet(context, const MatrixItemSheet()),
+                tooltip: 'Laporan',
+                onTap: () => pushOverlay(context, const ReportScreen()),
+              ),
+              const SizedBox(width: 8),
+              _IconBtn(
+                icon: Icons.ios_share,
+                color: RkColors.goldDark,
+                tooltip: 'Ekspor',
+                onTap: () => showRkSheet(
+                    context,
+                    BudgetExportSheet(year: perY, month: perM)),
               ),
               const SizedBox(width: 8),
               _SmallBtn(
@@ -321,6 +332,7 @@ class _TxTab extends ConsumerWidget {
               RecentTxTile(
                 tx: tx,
                 cat: calc.catById(tx.categoryId),
+                isTravel: tx.tripId != null,
                 onTap: () =>
                     showRkSheet(context, TxSheet(edit: tx)),
               ),
@@ -481,6 +493,36 @@ class _SmallBtn extends StatelessWidget {
       color: color,
       onTap: onTap,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    );
+  }
+}
+
+class _IconBtn extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _IconBtn(
+      {required this.icon,
+      required this.color,
+      required this.tooltip,
+      required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: color, size: 20),
+        ),
+      ),
     );
   }
 }

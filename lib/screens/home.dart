@@ -10,7 +10,9 @@ import '../theme/tokens.dart';
 import '../widgets/common.dart';
 import '../widgets/format.dart';
 import '../widgets/icons.dart';
+import '../widgets/glyphs.dart';
 import '../widgets/period_nav.dart';
+import '../logic/nav.dart';
 import 'splash.dart';
 import 'shell.dart';
 import 'goals.dart';
@@ -159,6 +161,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _handleQuick(String key) {
     switch (key) {
+      case 'anggaran':
+        ref.read(shellTabProvider.notifier).state = 1;
+        break;
+      case 'kalender':
+        ref.read(scheduleSubProvider.notifier).state = 0;
+        ref.read(shellTabProvider.notifier).state = 2;
+        break;
+      case 'maintenance':
+        ref.read(scheduleSubProvider.notifier).state = 1;
+        ref.read(shellTabProvider.notifier).state = 2;
+        break;
       case 'goal':
         pushOverlay(context, const GoalScreen());
         break;
@@ -174,8 +187,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case 'ai':
         pushOverlay(context, const AssistantScreen());
         break;
-      default:
-        rkToast(context, 'Buka dari tab bawah');
     }
   }
 }
@@ -259,7 +270,10 @@ class _QuickGrid extends StatelessWidget {
                     color: it.$3,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Icon(rkIcon(it.$1), size: 26, color: Colors.white),
+                  alignment: Alignment.center,
+                  child: it.$1 == 'savings'
+                      ? const RkCoinGlyph(size: 26, color: Colors.white)
+                      : Icon(rkIcon(it.$1), size: 26, color: Colors.white),
                 ),
                 const SizedBox(height: 6),
                 Text(it.$2,
@@ -602,7 +616,13 @@ class RecentTxTile extends StatelessWidget {
   final Tx tx;
   final TxCategory? cat;
   final VoidCallback? onTap;
-  const RecentTxTile({super.key, required this.tx, this.cat, this.onTap});
+  final bool isTravel;
+  const RecentTxTile(
+      {super.key,
+      required this.tx,
+      this.cat,
+      this.onTap,
+      this.isTravel = false});
 
   @override
   Widget build(BuildContext context) {
@@ -637,6 +657,22 @@ class RecentTxTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text('${cat?.name ?? ''} · ${tanggal(tx.date)}',
                       style: TextStyle(fontSize: 12, color: p.inkSoft)),
+                  if (isTravel)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RkChip(label: 'Travel', color: RkColors.clay),
+                          const SizedBox(width: 6),
+                          Text('tak dihitung',
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.inkSoft)),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),

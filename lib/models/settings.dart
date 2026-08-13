@@ -11,8 +11,8 @@ class Account {
 }
 
 const kAccounts = <Account>[
-  Account('azwar', 'Nama1', 'Suami', 0xFF3E6B63, 'nama1@demo.app'),
-  Account('dewi', 'Nama2', 'Istri', 0xFF8C4A4A, 'nama2@demo.app'),
+  Account('azwar', 'Azwar', 'Suami', 0xFF3E6B63, 'azwar@rumahkita.app'),
+  Account('dewi', 'Dewi', 'Istri', 0xFF8C4A4A, 'dewi@rumahkita.app'),
 ];
 
 Account accountByKey(String k) =>

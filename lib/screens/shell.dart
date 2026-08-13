@@ -6,6 +6,7 @@ import '../theme/tokens.dart';
 import '../widgets/icons.dart';
 import '../widgets/common.dart';
 import '../data/store.dart';
+import '../logic/nav.dart';
 import '../sheets/tx_sheet.dart';
 import '../sheets/matrix_sheet.dart';
 import 'home.dart';
@@ -14,14 +15,8 @@ import 'schedule.dart';
 import 'matrix.dart';
 import 'setting.dart';
 
-class Shell extends ConsumerStatefulWidget {
+class Shell extends ConsumerWidget {
   const Shell({super.key});
-  @override
-  ConsumerState<Shell> createState() => _ShellState();
-}
-
-class _ShellState extends ConsumerState<Shell> {
-  int _tab = 0;
 
   static const _tabs = [
     ('home', 'Beranda'),
@@ -32,24 +27,25 @@ class _ShellState extends ConsumerState<Shell> {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.rk;
+    final tab = ref.watch(shellTabProvider);
     final body = const [
       HomeScreen(),
       BudgetScreen(),
       ScheduleScreen(),
       MatrixScreen(),
       SettingScreen(),
-    ][_tab];
+    ][tab];
 
     return Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(bottom: false, child: body),
-      floatingActionButton: _tab == 0 ? const _Fab() : null,
+      floatingActionButton: tab == 0 ? const _Fab() : null,
       bottomNavigationBar: _BottomNav(
         tabs: _tabs,
-        current: _tab,
-        onTap: (i) => setState(() => _tab = i),
+        current: tab,
+        onTap: (i) => ref.read(shellTabProvider.notifier).state = i,
       ),
     );
   }

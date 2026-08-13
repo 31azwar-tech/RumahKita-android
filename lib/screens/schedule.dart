@@ -6,6 +6,7 @@ import '../data/store.dart';
 import '../logic/finance_logic.dart';
 import '../logic/today.dart';
 import '../models/schedule.dart';
+import '../logic/nav.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/common.dart';
@@ -20,9 +21,21 @@ class ScheduleScreen extends ConsumerStatefulWidget {
 
 class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   int _sub = 0;
+  bool _tookInitial = false;
 
   @override
   Widget build(BuildContext context) {
+    // Ambil sub-tab awal sekali (mis. dari grid "Maintenance" di Beranda).
+    if (!_tookInitial) {
+      _tookInitial = true;
+      final want = ref.read(scheduleSubProvider);
+      if (want != 0) {
+        _sub = want;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          ref.read(scheduleSubProvider.notifier).state = 0;
+        });
+      }
+    }
     return ListView(
       padding: const EdgeInsets.only(bottom: 28),
       children: [

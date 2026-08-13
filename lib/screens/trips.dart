@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/store.dart';
 import '../logic/today.dart';
+import '../logic/trip_calc.dart' as tc;
+import '../logic/exporter.dart';
 import '../models/finance.dart';
 import '../models/schedule.dart' show Hm;
 import '../models/travel.dart';
@@ -13,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/format.dart';
 import '../widgets/icons.dart';
 import '../widgets/pickers.dart';
+import '../sheets/tx_sheet.dart';
 import 'goals.dart' show OverlayHeader;
 import 'home.dart' show EmptyTab;
 
@@ -224,32 +227,33 @@ class _TMini extends StatelessWidget {
 }
 
 // ---- Detail ----
-class _TripDetail extends ConsumerWidget {
+class _TripDetail extends ConsumerStatefulWidget {
   final Trip trip;
   final VoidCallback onBack;
   const _TripDetail({required this.trip, required this.onBack});
+  @override
+  ConsumerState<_TripDetail> createState() => _TripDetailState();
+}
+
+class _TripDetailState extends ConsumerState<_TripDetail> {
+  int _tab = 1; // 0 Persiapan, 1 Rencana
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final p = context.rk;
     final s = ref.watch(storeProvider);
-    final t = s.trips.where((x) => x.id == trip.id).firstOrNull ?? trip;
+    final t = s.trips.where((x) => x.id == widget.trip.id).firstOrNull ??
+        widget.trip;
     final est = tripEst(t);
     final actual = tripActual(s.transactions, t);
     final over = actual > est && est > 0;
     final selisih = (est - actual).abs();
 
-    // group segments by day
-    final byDay = <String, List<Segment>>{};
-    for (final sg in t.segments) {
-      final k = '${sg.date.year}-${sg.date.month}-${sg.date.day}';
-      (byDay[k] ??= []).add(sg);
-    }
-    final days = byDay.keys.toList()
-      ..sort((a, b) {
-        final da = byDay[a]!.first.date, db = byDay[b]!.first.date;
-        return da.compareTo(db);
-      });
+    final eb = tc.estByCat(t);
+    final ab = tc.actByCat(s.transactions, t);
+    final catIds = {...eb.keys, ...ab.keys}.toList();
+    final tripTxs = s.transactions.where((x) => x.tripId == t.id).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -257,24 +261,50 @@ class _TripDetail extends ConsumerWidget {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 18, 4),
+              padding: const EdgeInsets.fromLTRB(12, 8, 14, 4),
               child: Row(
                 children: [
                   IconButton(
                       icon: const Icon(Icons.chevron_left,
                           color: RkColors.teal),
-                      onPressed: onBack),
+                      onPressed: widget.onBack),
                   Expanded(
                     child: Text(t.dest,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 20,
                             color: p.ink)),
                   ),
+                  GestureDetector(
+                    onTap: () => showRkSheet(
+                        context, _TripExportSheet(trip: t, tab: _tab)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 11, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: RkColors.teal.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.trending_up,
+                              size: 15, color: RkColors.teal),
+                          SizedBox(width: 5),
+                          Text('Ekspor',
+                              style: TextStyle(
+                                  color: RkColors.teal,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  ),
                   IconButton(
                     icon: Icon(Icons.edit_outlined, color: p.ink),
-                    onPressed: () =>
-                        showRkSheet(context, TripSheet(edit: t)),
+                    onPressed: () => showRkSheet(context, TripSheet(edit: t)),
                   ),
                 ],
               ),
@@ -287,6 +317,7 @@ class _TripDetail extends ConsumerWidget {
                       '${tanggal(t.start)} – ${tanggal(t.end)} · ${tripDurasi(t.start, t.end)} hari',
                       style: TextStyle(fontSize: 12, color: p.inkSoft)),
                   const SizedBox(height: 12),
+                  // ringkasan
                   RkCard(
                     child: Column(
                       children: [
@@ -340,37 +371,152 @@ class _TripDetail extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Agenda per Hari',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                              color: p.ink)),
-                      RkButton(
-                        label: '+ Segmen',
-                        color: RkColors.clay,
-                        onTap: () => showRkSheet(
-                            context, SegmentSheet(tripId: t.id)),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 7),
+                  // per kategori
+                  if (catIds.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    RkCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Per kategori',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14.5,
+                                      color: p.ink)),
+                              Text('aktual / estimasi',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.inkSoft)),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          for (final cid in catIds)
+                            _CatRollup(
+                              cat: s.calc.catById(cid),
+                              est: eb[cid] ?? 0,
+                              act: ab[cid] ?? 0,
+                            ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  for (var i = 0; i < days.length; i++) ...[
-                    Text(
-                        'Hari ${i + 1} · ${tanggal(byDay[days[i]]!.first.date)}',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: RkColors.clay)),
-                    const SizedBox(height: 8),
-                    for (final sg in byDay[days[i]]!)
-                      _SegmentCard(trip: t, seg: sg),
-                    const SizedBox(height: 8),
+                    ),
                   ],
+                  // riwayat transaksi
+                  const SizedBox(height: 12),
+                  RkCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Riwayat transaksi',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                    color: p.ink)),
+                            Text(
+                                tripTxs.isEmpty
+                                    ? '0 transaksi'
+                                    : '${tripTxs.length} transaksi · ${rupiah(actual)}',
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.inkSoft)),
+                          ],
+                        ),
+                        if (tripTxs.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                                'Belum ada. Catat lewat tombol di bawah. Transaksi Travel tak menambah anggaran bulanan, tapi tetap tercatat di sini dan tampil di Anggaran.',
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    height: 1.5,
+                                    color: p.inkSoft)),
+                          )
+                        else
+                          for (final tx in tripTxs)
+                            _TripTxRow(
+                              tx: tx,
+                              cat: s.calc.catById(tx.categoryId),
+                              onTap: () => showRkSheet(
+                                  context, TxSheet(edit: tx)),
+                            ),
+                      ],
+                    ),
+                  ),
+                  // banner integrasi
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: RkColors.teal.withOpacity(0.10),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.repeat,
+                            size: 16, color: RkColors.teal),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: RichText(
+                            text: TextSpan(
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.5,
+                                  color: RkColors.teal),
+                              children: const [
+                                TextSpan(text: 'Estimasi → '),
+                                TextSpan(
+                                    text: 'Matrix',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                TextSpan(text: ' · agenda → '),
+                                TextSpan(
+                                    text: 'Kalender',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                TextSpan(text: ' · aktual ← transaksi '),
+                                TextSpan(
+                                    text: 'Anggaran',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                TextSpan(text: ' bertanda Travel.'),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // catat pengeluaran trip
+                  const SizedBox(height: 12),
+                  RkButton(
+                    label: 'Catat pengeluaran trip ini',
+                    icon: Icons.add,
+                    color: RkColors.clay,
+                    fullWidth: true,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    onTap: () =>
+                        showRkSheet(context, TxSheet(presetTrip: t.id)),
+                  ),
+                  // tab Persiapan / Rencana
+                  const SizedBox(height: 14),
+                  RkSegmented<int>(
+                    options: const [(0, 'Persiapan'), (1, 'Rencana')],
+                    value: _tab,
+                    onChanged: (v) => setState(() => _tab = v),
+                  ),
+                  const SizedBox(height: 14),
+                  if (_tab == 0)
+                    _PrepView(trip: t)
+                  else
+                    _PlanView(trip: t),
                 ],
               ),
             ),
@@ -381,6 +527,535 @@ class _TripDetail extends ConsumerWidget {
   }
 }
 
+/// Rencana (itinerary per hari) + tombol tambah agenda.
+class _PlanView extends ConsumerWidget {
+  final Trip trip;
+  const _PlanView({required this.trip});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.rk;
+    final s = ref.watch(storeProvider);
+    final t = s.trips.where((x) => x.id == trip.id).firstOrNull ?? trip;
+    if (t.segments.isEmpty) {
+      return Column(
+        children: [
+          const EmptyTab(
+            title: 'Susun agenda perjalanan',
+            body:
+                'Tambahkan detail: tanggal, jam, lokasi, transport, aktivitas, bawaan, dan estimasi per kategori.',
+          ),
+          RkButton(
+            label: 'Tambah Agenda',
+            icon: Icons.add,
+            color: RkColors.clay,
+            fullWidth: true,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            onTap: () => showRkSheet(context, SegmentSheet(tripId: t.id)),
+          ),
+        ],
+      );
+    }
+    final byDay = <String, List<Segment>>{};
+    for (final sg in t.segments) {
+      final k = '${sg.date.year}-${sg.date.month}-${sg.date.day}';
+      (byDay[k] ??= []).add(sg);
+    }
+    final days = byDay.keys.toList()
+      ..sort((a, b) => byDay[a]!.first.date.compareTo(byDay[b]!.first.date));
+    final txs = s.transactions.where((x) => x.tripId == t.id).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < days.length; i++) ...[
+          Builder(builder: (_) {
+            final list = [...byDay[days[i]]!]
+              ..sort((a, b) => (a.startTime?.h ?? 0) * 60 +
+                  (a.startTime?.m ?? 0) -
+                  ((b.startTime?.h ?? 0) * 60 + (b.startTime?.m ?? 0)));
+            final d = list.first.date;
+            final estDay =
+                list.fold(0, (a, sg) => a + tc.segEst(sg));
+            final actDay = txs
+                .where((x) =>
+                    x.date.year == d.year &&
+                    x.date.month == d.month &&
+                    x.date.day == d.day)
+                .fold(0, (a, x) => a + x.amount);
+            final over = actDay > estDay && estDay > 0;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 2, 2, 9),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: RkColors.teal,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Text('${i + 1}',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13)),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(tanggal(d),
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                  color: p.ink)),
+                        ],
+                      ),
+                      Text('${rupiah(actDay)} / ${rupiah(estDay)}',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: over ? RkColors.expense : p.inkSoft)),
+                    ],
+                  ),
+                ),
+                for (final sg in list) _SegmentCard(trip: t, seg: sg),
+                const SizedBox(height: 8),
+              ],
+            );
+          }),
+        ],
+        OutlinedButton.icon(
+          onPressed: () => showRkSheet(context, SegmentSheet(tripId: t.id)),
+          icon: const Icon(Icons.add, size: 18, color: RkColors.clay),
+          label: const Text('Tambah Agenda',
+              style: TextStyle(
+                  color: RkColors.clay, fontWeight: FontWeight.w700)),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            side: BorderSide(
+                color: RkColors.clay.withOpacity(0.5),
+                style: BorderStyle.solid),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(RkRadius.sm)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Persiapan (checklist gabungan seluruh agenda).
+class _PrepView extends ConsumerWidget {
+  final Trip trip;
+  const _PrepView({required this.trip});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.rk;
+    final s = ref.watch(storeProvider);
+    final t = s.trips.where((x) => x.id == trip.id).firstOrNull ?? trip;
+    if (t.segments.isEmpty) {
+      return const EmptyTab(
+        title: 'Belum ada barang bawaan',
+        body:
+            'Tambahkan agenda di tab Rencana — daftar bawaannya muncul otomatis di sini.',
+      );
+    }
+    final all = t.segments.fold(0, (a, sg) => a + sg.prep.length);
+    final done = t.segments
+        .fold(0, (a, sg) => a + sg.prep.where((x) => x.done).length);
+    final pct = all > 0 ? done / all : 0.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RkCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Total bawaan',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          color: p.ink)),
+                  Text(pct >= 1 ? 'Siap! 🎒' : '$done/$all',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color:
+                              pct >= 1 ? RkColors.income : RkColors.clay)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              RkProgress(
+                  value: pct,
+                  color: pct >= 1 ? RkColors.income : RkColors.clay,
+                  height: 8),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final sg in t.segments) _PrepGroup(trip: t, seg: sg),
+      ],
+    );
+  }
+}
+
+class _PrepGroup extends ConsumerStatefulWidget {
+  final Trip trip;
+  final Segment seg;
+  const _PrepGroup({required this.trip, required this.seg});
+  @override
+  ConsumerState<_PrepGroup> createState() => _PrepGroupState();
+}
+
+class _PrepGroupState extends ConsumerState<_PrepGroup> {
+  final _txt = TextEditingController();
+  @override
+  void dispose() {
+    _txt.dispose();
+    super.dispose();
+  }
+
+  void _persist() => ref.read(storeProvider.notifier).updateTrip(widget.trip);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.rk;
+    final sg = widget.seg;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: RkCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(transportIcon(sg.transport),
+                    size: 18, color: RkColors.clay),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(sg.activity.isEmpty ? 'Agenda' : sg.activity,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                              color: p.ink)),
+                      Text(tanggalHari(sg.date),
+                          style:
+                              TextStyle(fontSize: 12, color: p.inkSoft)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (sg.prep.isEmpty)
+              Text('Belum ada barang.',
+                  style: TextStyle(fontSize: 13, color: p.inkSoft))
+            else
+              for (final pr in sg.prep)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      RkCheck(
+                        on: pr.done,
+                        size: 20,
+                        onChanged: (_) {
+                          setState(() => pr.done = !pr.done);
+                          _persist();
+                        },
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(pr.text,
+                            style: TextStyle(
+                                fontSize: 14,
+                                color: pr.done ? p.inkSoft : p.ink,
+                                decoration: pr.done
+                                    ? TextDecoration.lineThrough
+                                    : null)),
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() => sg.prep.remove(pr));
+                          _persist();
+                        },
+                        child: Icon(Icons.close,
+                            size: 15, color: p.inkSoft),
+                      ),
+                    ],
+                  ),
+                ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                    child: RkField(
+                        controller: _txt, hint: 'Tambah barang…')),
+                const SizedBox(width: 8),
+                RkButton(
+                  label: 'Tambah',
+                  color: RkColors.clay,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 11),
+                  onTap: () {
+                    final v = _txt.text.trim();
+                    if (v.isEmpty) return;
+                    setState(() {
+                      sg.prep.add(PrepItem(id: newId('i'), text: v));
+                      _txt.clear();
+                    });
+                    _persist();
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CatRollup extends StatelessWidget {
+  final TxCategory? cat;
+  final int est, act;
+  const _CatRollup({required this.cat, required this.est, required this.act});
+  @override
+  Widget build(BuildContext context) {
+    final p = context.rk;
+    final col = cat != null ? Color(cat!.color) : p.inkSoft;
+    final unplanned = est == 0 && act > 0;
+    final over = act > est && est > 0;
+    final pct = est > 0 ? (act / est).clamp(0.0, 1.0) : (act > 0 ? 1.0 : 0.0);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration:
+                    BoxDecoration(color: col, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(cat?.name ?? 'Lainnya',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              color: p.ink)),
+                    ),
+                    if (unplanned || over) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: (unplanned ? RkColors.clay : RkColors.expense)
+                              .withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(unplanned ? 'tak dianggarkan' : 'over',
+                            style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: unplanned
+                                    ? RkColors.clay
+                                    : RkColors.expense)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              RichText(
+                text: TextSpan(children: [
+                  TextSpan(
+                      text: rupiah(act),
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: (over || unplanned)
+                              ? RkColors.expense
+                              : RkColors.income)),
+                  TextSpan(
+                      text: ' / ${rupiah(est)}',
+                      style: TextStyle(fontSize: 12.5, color: p.inkSoft)),
+                ]),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          RkProgress(
+              value: pct.toDouble(),
+              color: (over || unplanned) ? RkColors.expense : col,
+              height: 6),
+        ],
+      ),
+    );
+  }
+}
+
+class _TripTxRow extends StatelessWidget {
+  final Tx tx;
+  final TxCategory? cat;
+  final VoidCallback onTap;
+  const _TripTxRow({required this.tx, required this.cat, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final p = context.rk;
+    final col = cat != null ? Color(cat!.color) : p.inkSoft;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 9,
+              height: 9,
+              margin: const EdgeInsets.only(top: 5),
+              decoration: BoxDecoration(color: col, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tx.note.isEmpty ? (cat?.name ?? '-') : tx.note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: p.ink)),
+                  Text('${cat?.name ?? '-'} · ${tanggal(tx.date)}',
+                      style: TextStyle(fontSize: 12, color: p.inkSoft)),
+                ],
+              ),
+            ),
+            Text('−${rupiah(tx.amount)}',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: RkColors.expense)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Sheet ekspor trip → Rencana/Persiapan (PDF/JPG) & Excel.
+class _TripExportSheet extends ConsumerWidget {
+  final Trip trip;
+  final int tab;
+  const _TripExportSheet({required this.trip, required this.tab});
+
+  Future<void> _run(BuildContext context, WidgetRef ref,
+      Future<void> Function(AppState) fn) async {
+    Navigator.pop(context);
+    rkToast(context, 'Menyiapkan berkas…');
+    try {
+      await fn(ref.read(storeProvider));
+    } catch (_) {
+      if (context.mounted) rkToast(context, 'Gagal membuat berkas.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.rk;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SheetHeader(title: 'Ekspor Perjalanan'),
+        Text('Rencana & Persiapan sebagai gambar/PDF. Excel memuat keduanya.',
+            style: TextStyle(fontSize: 12, color: p.inkSoft, height: 1.5)),
+        const SizedBox(height: 14),
+        _row(context, ref, Icons.calendar_month_outlined, RkColors.teal,
+            'Rencana → PDF', 'Kartu itinerary siap cetak',
+            (s) => exportTripVisual(s, trip, 'plan', 'pdf')),
+        _row(context, ref, Icons.image_outlined, RkColors.clay,
+            'Rencana → JPG', 'Gambar untuk dibagikan',
+            (s) => exportTripVisual(s, trip, 'plan', 'jpg')),
+        _row(context, ref, Icons.checklist_outlined, RkColors.income,
+            'Persiapan → PDF', 'Checklist bawaan dengan progres',
+            (s) => exportTripVisual(s, trip, 'prep', 'pdf')),
+        _row(context, ref, Icons.image_outlined, RkColors.sage,
+            'Persiapan → JPG', 'Gambar checklist',
+            (s) => exportTripVisual(s, trip, 'prep', 'jpg')),
+        _row(context, ref, Icons.grid_on_outlined, RkColors.goldDark,
+            'Excel (.xls)', '2 sheet: Rencana · Persiapan',
+            (s) => exportTripXls(s, trip)),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, WidgetRef ref, IconData icon, Color color,
+      String title, String sub, Future<void> Function(AppState) fn) {
+    final p = context.rk;
+    return InkWell(
+      onTap: () => _run(context, ref, fn),
+      borderRadius: BorderRadius.circular(RkRadius.md),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: p.surface,
+          border: Border.all(color: p.line),
+          borderRadius: BorderRadius.circular(RkRadius.md),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700, color: p.ink)),
+                  Text(sub,
+                      style: TextStyle(fontSize: 12, color: p.inkSoft)),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right, color: p.inkSoft),
+          ],
+        ),
+      ),
+    );
+  }
+}
 class _TSum extends StatelessWidget {
   final String label, value;
   final Color? color;
